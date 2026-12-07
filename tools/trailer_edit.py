@@ -17,8 +17,13 @@ shot ("hook", "reveal") overrides where it goes: otherwise the first shot with h
 is the first one revealed, and the others make the montage in order.
 
 The structure, in beats: a hook (slow motion into the first action), the title, a montage that gets faster, a flurry
-of flashes, a hit and silence, the reveal (a scanner line wipes from the frames to the hidden ones, the letterbox
-opens), the end card.
+of glimpses, a hit and silence, the reveal (a scanner line wipes from the frames to the hidden ones, the letterbox
+opens), the end card, and a button: the hook's build coming back, once more, after the card.
+
+Before it calls the video done it checks it (`qc`): no more than three flashes a second over a quarter of the
+picture (the broadcast and WCAG 2.3.1 limit, for people with photosensitive epilepsy; a failure is an error), no
+black where none was meant, and the sound at -14 LUFS integrated (the loudness YouTube and most of social media
+play at) with true peaks under -1 dBTP. What it finds is in edit-qc.txt.
 
 The music is made here, by `synth_music` (numpy and scipy only: no samples, no one else's track), on the same
 beats, with impacts on the cuts and on each action. The font is Montserrat (SIL Open Font License 1.1), fetched
@@ -71,6 +76,8 @@ END_TAGLINE = "The machine is there. You just can't see it."
 END_MOD = "A Fabric mod for Minecraft 26.3"
 END_DISCLAIMER = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft."
 DEFAULT_URL = "github.com/trapperl/phasecraft"
+LOUDNESS = -14.0         # LUFS, integrated: what YouTube and most of social media play at
+TRUE_PEAK = -1.0         # dBTP, at most, after the AAC encode
 DEFAULT_JOBS = 8        # worker processes: few on purpose, the machine may be running the game (about 0.4 GB each at 1080p)
 NICE = 15               # and at a low priority, ffmpeg included
 
@@ -144,7 +151,7 @@ def key_pos(keys, t):
     return pa + (t - ta) * slope, slope
 
 
-def build_plan(tl, bpm=120.0, fps=None, url=DEFAULT_URL):
+def build_plan(tl, bpm=120.0, fps=None, url=DEFAULT_URL, button=None):
     fps_src = float(tl["fps"])
     width, height = tl["size"]
     fps = float(fps or fps_src)
@@ -227,17 +234,20 @@ def build_plan(tl, bpm=120.0, fps=None, url=DEFAULT_URL):
     if "montage1" not in sections:
         sections["montage1"] = (m0, m0)
     sections["montage2"] = (m0, t)
-    # the flurry: eight flashes of what was just seen, a half beat each
+    # the flurry: four glimpses of what was just seen, a beat each, on plain cuts. Faster, or with a white flash
+    # on each, it went over the limit for photosensitive viewers (three flashes a second): a hard cut from a sunlit
+    # shot to the dark mountain hall is a flash too. Only the first glimpse flashes white.
     pool = (montage + [hook]) if montage else [hook]
-    picks = [pool[int(k * len(pool) / 8) % len(pool)] for k in range(8)]
+    picks = [pool[int(k * len(pool) / 4) % len(pool)] for k in range(4)]
     for k, si in enumerate(picks):
         s = shots[si]
         a = min(s.get("action", 0), s["frames"] - 1)
         p0 = a + (0.25 + 0.5 * (k % 3) / 3) * (s["frames"] - 1 - a)
-        clip("shot", t, t + b / 2, trans="flash", flash=0.35, shot=si, zoom=1.06 + 0.025 * k,
-             keys=[(t, p0), (t + b / 2, p0 + 1.5 * b / 2 * fps_src)])
+        clip("shot", t, t + b, trans="flash" if k == 0 else "cut", flash=0.35, shot=si, zoom=1.06 + 0.05 * k,
+             keys=[(t, p0), (t + b, p0 + 1.5 * b * fps_src)])
         ev["ticks"].append(t)
-        t += b / 2
+        ev["ticks"].append(t + b / 2)
+        t += b
     sections["recap"] = (t - 4 * b, t)
     # the hit, and silence
     clip("black", t, t + 4 * b, trans="flash", flash=1.0)
@@ -284,6 +294,21 @@ def build_plan(tl, bpm=120.0, fps=None, url=DEFAULT_URL):
     sections["end"] = (t, t + 16 * b + tail)
     e0 = t
     t += 16 * b + tail
+    # the button: a moment of black, then the hook's build coming back once more, a hard cut on the last block
+    if button:
+        si, f_back0, f_back1 = button
+        clip("black", t, t + 2 * b)
+        t += 2 * b
+        p0 = max(0.0, f_back0 - 1.2 * fps_src)
+        p1 = min(shots[si]["frames"] - 1.0, f_back1 + 0.5 * fps_src)
+        back = t + (f_back1 - p0) / fps_src
+        clip("shot", t, t + (p1 - p0) / fps_src, shot=si, keys=[(t, p0), (t + (p1 - p0) / fps_src, p1)])
+        ev["cuts"].append((back, "button"))
+        sections["button"] = (t, t + (p1 - p0) / fps_src)
+        t += (p1 - p0) / fps_src
+        clip("black", t, t + 1.0)
+        ev["cuts"].append((t, "tick"))
+        t += 1.0
     return dict(fps=fps, fps_src=fps_src, size=[width, height], beat=b, duration=t, clips=clips, texts=texts,
                 events=ev, sections=sections, shots=shots, how=(sections["silence"][0] + b, r0 - 0.08),
                 bars=[(0.0, 1.0), (r0, 1.0), (r0 + 1.0, 0.0), (e0 - 0.1, 0.0), (e0 + 0.7, 1.0)],
@@ -653,6 +678,11 @@ def synth_music(plan, sfx_only=False):
             put("impact", t, IMPACT, 0.7)
         elif kind == "boom":
             put("impact", t, BOOM, 0.55)
+        elif kind == "button":
+            put("impact", t, BOOM, 0.5)
+            put("drums", t, RIM, 0.25)
+        elif kind == "tick":
+            put("drums", t, TICK, 0.25)
         else:
             put("impact", t, BOOM, 0.3)
     for t in ev["actions"]:
@@ -715,14 +745,14 @@ def synth_music(plan, sfx_only=False):
     return filt(mix, "highpass", 28)
 
 
-def master(x, plan, loud=None, ceiling=0.79):       # -2 dBFS: AAC overshoots by about 1 dB
+def master(x, plan, loud=None, ceiling=0.70, level=0.19):       # -3.1 dBFS: AAC overshoots by up to 2 dB
     """Level, a soft knee, a look-ahead limiter, the fade at the end. Returns the audio and what the limiter did."""
     from scipy import ndimage
     if loud is None:
         t0, t1 = plan["sections"]["reveal"]
         loud = x[int(t0 * SR):int(t1 * SR)]
     rms = float(np.sqrt(np.mean(loud ** 2))) or 1.0
-    x = x * (0.19 / rms)
+    x = x * (level / rms)
     knee = 0.8
     over = np.abs(x) > knee
     x = np.where(over, np.sign(x) * (knee + (1.6 - knee) * np.tanh((np.abs(x) - knee) / (1.6 - knee))), x)
@@ -736,7 +766,12 @@ def master(x, plan, loud=None, ceiling=0.79):       # -2 dBFS: AAC overshoots by
     n = min(len(x), int(plan["duration"] * SR))
     x = x[:n]
     fade = int(2.2 * SR)
-    x[-fade:] *= (np.linspace(1, 0, fade) ** 1.5)[:, None].astype(np.float32)
+    end = min(n, int(plan["sections"]["end"][1] * SR))
+    x[end - fade:end] *= (np.linspace(1, 0, fade) ** 1.5)[:, None].astype(np.float32)
+    if "button" in plan["sections"]:                    # the card's tail cut, the button's own hits after it
+        x[end:int(plan["sections"]["button"][0] * SR)] = 0
+    else:
+        x[end:] = 0
     return x, 20 * math.log10(max(1e-9, float(gain.min())))
 
 
@@ -1141,7 +1176,7 @@ def clip_image(c, t):
         if c.get("url"):
             line(c["url"], "medium", h / 38, h * 0.655, 0.06, done + 1.2, opacity=0.9)
         line(END_DISCLAIMER, "medium", h / 44, h - G["bar"] - h * 0.07, 0.02, done + 0.6, opacity=0.7)
-        return img
+        return img * ease((c["t1"] - t) / 1.0)
     # a shot
     p, rate = key_pos(c["keys"], t)
     img = sample(c["shot"], p, rate)
@@ -1170,8 +1205,9 @@ def clip_image(c, t):
         scan = 0.75 + 0.25 * np.sin(rows * (math.pi / max(2.0, h / 270)) + t * 30)
         glow = np.exp(-(dist / (0.0016 * w)) ** 2) * 1.2 + np.exp(-ad / (0.02 * w)) * 0.45
         glow += np.where(dist < 0, np.exp(dist / (0.10 * w)) * 0.22 * scan, 0)
+        glow *= G["caption_band"]                       # faint where the captions are, so they stay readable
         img += glow[:, :, None] * PHASE
-        img[:, :, :] += (np.exp(-(dist / (0.0016 * w)) ** 2) * 0.5)[:, :, None]
+        img[:, :, :] += (np.exp(-(dist / (0.0016 * w)) ** 2) * 0.5 * G["caption_band"])[:, :, None]
     return img
 
 
@@ -1246,7 +1282,8 @@ def render_frame(f):
     if k > 1:
         grain = np.repeat(np.repeat(grain, k, 0), k, 1)
     img += grain[:h, :w, None]
-    fade = min(1.0, ease(t / 0.5 + 0.05), ease((plan["duration"] - t) / 1.2))
+    fade = min(1.0, ease(t / 0.5 + 0.05),
+               1.0 if "button" in plan["sections"] else ease((plan["duration"] - t) / 1.2))   # a button ends on a cut
     if fade < 1:
         img *= fade
     edge = int(round(bar))
@@ -1261,6 +1298,8 @@ def setup(out_dir, plan, fonts):
     G.update(plan=plan, dir=pathlib.Path(out_dir), fonts=fonts, bar=0.0)
     w, h = plan["size"]
     G["vignette"] = vignette(w, h, max(0.0, (h - w / 2.39) / 2))
+    rows = np.arange(h, dtype=np.float32)[:, None]
+    G["caption_band"] = 1.0 - 0.8 * np.clip((rows - 0.74 * h) / (0.04 * h), 0, 1)     # the bottom quarter
 
 
 def render_chunk(job):
@@ -1308,6 +1347,10 @@ def contact_sheet(out_dir, plan):
             moments.append((label, wipes[0][0] + u * (wipes[0][1] - wipes[0][0])))
         moments.append(("hidden layer", wipes[0][1] + 0.6))
     moments.append(("end card", sec["end"][0] + 4.5))
+    if "button" in sec:
+        cut = [t for t, kind in plan["events"]["cuts"] if kind == "button"][0]
+        moments.append(("button: coming back", cut - 0.5))
+        moments.append(("button: back", cut + 0.1))
     w, h = plan["size"]
     tw = 640
     th = round(tw * h / w)
@@ -1322,6 +1365,146 @@ def contact_sheet(out_dir, plan):
         sheet.paste(frame, (x, y))
         d.text((x + 8, y + th + 4), f"{t:6.2f} s  {label}", font=f, fill=(225, 225, 230))
     sheet.save(pathlib.Path(out_dir) / "edit-contact.png")
+
+
+def find_return(out_dir, timeline):
+    """Where the hook's build comes back, for the button: (shot, first frame, last frame) of the last burst of
+    change after its action, or None. Read from the frames, small."""
+    shots = timeline["shots"]
+    hooks = [i for i, s in enumerate(shots) if s.get("role") == "hook"] or [i for i, s in enumerate(shots) if s.get("hidden")]
+    if not hooks:
+        return None
+    si = hooks[0]
+    s = shots[si]
+    fps = float(timeline["fps"])
+    first = int(s.get("action", 0) + fps / 2)
+    prev, diffs = None, []
+    for f in range(first, s["frames"]):
+        path = pathlib.Path(out_dir) / "frames" / f"{s['start'] + f:05d}.png"
+        if not path.exists():
+            return None
+        im = np.asarray(Image.open(path).convert("L").reduce(8), np.float32)
+        if prev is not None:
+            diffs.append((f, float(np.abs(im - prev).mean())))
+        prev = im
+    if len(diffs) < 10:
+        return None
+    values = np.array([d for _, d in diffs])
+    loud = [f for f, d in diffs if d > max(4 * np.median(values), 1.0)]
+    if not loud:
+        return None
+    end = loud[-1]
+    start = end
+    for f in reversed(loud):                       # the burst: changes no more than half a second apart
+        if start - f > fps / 2:
+            break
+        start = f
+    return si, start - 1, end
+
+
+def loudness(path):
+    """Integrated loudness (LUFS) and true peak (dBTP) of a sound or video file, by ffmpeg's EBU R128 meter."""
+    out = subprocess.run([ffmpeg(), "-nostats", "-hide_banner", "-i", str(path), "-map", "0:a", "-af",
+                          "ebur128=peak=true", "-f", "null", "-"], capture_output=True, text=True).stderr
+    summary = out[out.rfind("Summary:"):]
+    integrated = float(summary.split("I:", 1)[1].split("LUFS", 1)[0])
+    peak = float(summary.split("True peak:", 1)[1].split("Peak:", 1)[1].split("dBFS", 1)[0])
+    return integrated, peak
+
+
+def flash_check(mp4, plan, grid=4):
+    """WCAG 2.3.1's general flash rule, measured: in no second may more than three flashes (pairs of opposing
+    changes in relative luminance of 10 % or more, the darker side under 0.8) cover a quarter of the picture.
+    Each cell of a grid x grid split is followed on its own; returns the worst second: (time, cells, flashes)."""
+    w, h = grid * 16, grid * 9
+    raw = subprocess.run([ffmpeg(), "-loglevel", "error", "-i", str(mp4), "-vf", f"scale={w}:{h}:flags=area,format=rgb24",
+                          "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3).astype(np.float32) / 255
+    linear = np.where(frames <= 0.04045, frames / 12.92, ((frames + 0.055) / 1.055) ** 2.4)
+    lum = linear @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    cells = lum.reshape(len(lum), grid, h // grid, grid, w // grid).mean(axis=(2, 4)).reshape(len(lum), -1)
+    fps = plan["fps"]
+    marks = np.zeros(cells.shape, bool)                   # a transition is confirmed at this frame, in this cell
+    for c in range(cells.shape[1]):
+        # a zigzag through the cell's luminance: a swing of 0.1 or more, either way, is one transition however
+        # many frames it takes; a rise in two steps is one change, not two
+        series = cells[:, c]
+        pivot = extreme = series[0]
+        way = 0
+        for i in range(1, len(series)):
+            v = series[i]
+            if way == 0:
+                if abs(v - pivot) >= 0.1 and min(v, pivot) < 0.8:
+                    way, extreme = (1 if v > pivot else -1), v
+                    marks[i, c] = True
+            elif way == 1:
+                if v > extreme:
+                    extreme = v
+                elif extreme - v >= 0.1:
+                    way, extreme = -1, v
+                    marks[i, c] = v < 0.8
+            else:
+                if v < extreme:
+                    extreme = v
+                elif v - extreme >= 0.1:
+                    marks[i, c] = extreme < 0.8                   # the darker side: the low it rose from
+                    way, extreme = 1, v
+    window = int(round(fps))
+    counts = np.cumsum(np.vstack([np.zeros((1, marks.shape[1])), marks]), axis=0)
+    per_second = (counts[window:] - counts[:-window]) / 2              # flashes in each second, each cell
+    over = (per_second > 3).sum(axis=1)                                 # cells over three flashes
+    if not len(over):
+        return 0.0, 0, 0.0
+    worst = int(np.argmax(over)) if over.max() > 0 else int(np.argmax(per_second.max(axis=1)))
+    return worst / fps, int(over[worst]), float(per_second[worst].max())
+
+
+def black_check(mp4, plan, threshold=0.02, shortest=0.25):
+    """Stretches of black (mean luminance under `threshold`) longer than `shortest` seconds that the plan did
+    not ask for (the silence, the black before and after the button, the fades at the ends)."""
+    raw = subprocess.run([ffmpeg(), "-loglevel", "error", "-i", str(mp4), "-vf", "scale=64:36:flags=area,format=gray",
+                          "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    luma = np.frombuffer(raw, np.uint8).reshape(-1, 36 * 64).astype(np.float32).mean(axis=1) / 255
+    fps = plan["fps"]
+    meant = [c for c in plan["clips"] if c["kind"] == "black"] + [dict(t0=0.0, t1=0.6)]
+    meant.append(dict(t0=plan["sections"]["end"][1] - 1.2, t1=plan["duration"] + 1))
+    runs, start = [], None
+    for i, v in enumerate(np.append(luma, 1.0)):
+        if v < threshold and start is None:
+            start = i
+        elif v >= threshold and start is not None:
+            t0, t1 = start / fps, i / fps
+            if t1 - t0 >= shortest and not any(m["t0"] - 0.1 <= t0 and t1 <= m["t1"] + 0.1 for m in meant):
+                runs.append((t0, t1))
+            start = None
+    return runs
+
+
+def qc(out_dir, mp4, plan):
+    """The checks a finished trailer has to pass; writes edit-qc.txt. Returns the failures."""
+    lines, failures = [], []
+    t, cells, worst = flash_check(mp4, plan)
+    ok = cells < 4
+    lines.append(f"flashes: worst second at {t:.2f} s, {cells} of 16 cells over three a second (most {worst:.1f}): "
+                 + ("pass" if ok else "FAIL (a quarter of the picture flashing more than three times a second)"))
+    if not ok:
+        failures.append("flashes")
+    runs = black_check(mp4, plan)
+    lines.append("black: " + ("none unplanned" if not runs else
+                              "unplanned at " + ", ".join(f"{a:.2f}-{b:.2f} s" for a, b in runs)))
+    if runs:
+        failures.append("black")
+    integrated, peak = loudness(mp4)
+    ok = abs(integrated - LOUDNESS) <= 1.0 and peak <= TRUE_PEAK
+    lines.append(f"loudness: {integrated:.1f} LUFS integrated (target {LOUDNESS:g}), true peak {peak:.1f} dBTP "
+                 f"(at most {TRUE_PEAK:g}): " + ("pass" if ok else "FAIL"))
+    if not ok:
+        failures.append("loudness")
+    lines.append("not checked: text over the subject of a shot, red flashes, sound against picture beyond the cuts")
+    (pathlib.Path(out_dir) / "edit-qc.txt").write_text("\n".join(lines) + "\n")
+    for line in lines:
+        print("qc: " + line)
+    return failures
 
 
 def edit(out_dir, timeline=None, music=None, bpm=None, fps=None, jobs=None, sfx=False, url=DEFAULT_URL,
@@ -1355,7 +1538,10 @@ def edit(out_dir, timeline=None, music=None, bpm=None, fps=None, jobs=None, sfx=
         else:
             bpm = round(found * 2) / 2
             print(f"music: heard {found:.1f} BPM, cutting at {bpm:g}; first beat at {offset:.2f} s")
-    plan = build_plan(timeline, bpm or 120.0, fps, url)
+    button = find_return(out_dir, timeline)
+    if button:
+        print(f"button: shot {timeline['shots'][button[0]]['name']} comes back at frames {button[1]}-{button[2]}")
+    plan = build_plan(timeline, bpm or 120.0, fps, url, button)
     setup(out_dir, plan, ensure_fonts())
     print(f"edit: {plan['duration']:.1f} s at {plan['fps']:g} fps, {plan['n_frames']} frames, "
           f"{len(plan['clips'])} clips, a beat every {plan['beat']:.3f} s")
@@ -1366,7 +1552,16 @@ def edit(out_dir, timeline=None, music=None, bpm=None, fps=None, jobs=None, sfx=
         return plan
     # the sound
     if track is None:
-        audio, reduction = master(synth_music(plan), plan)
+        raw = synth_music(plan)
+        level = 0.19
+        for attempt in range(4):                   # to -14 LUFS: the limiter makes it a little less than linear
+            audio, reduction = master(raw, plan, level=level)
+            write_wav(work / "level.wav", audio)
+            integrated, _ = loudness(work / "level.wav")
+            if abs(integrated - LOUDNESS) <= 0.3:
+                break
+            level *= 10 ** ((LOUDNESS - integrated) / 20)
+        print(f"sound: {integrated:.1f} LUFS integrated after {attempt + 1} pass(es)")
         wav = out_dir / "music.wav"
     else:
         i = int(offset * SR)
@@ -1380,7 +1575,14 @@ def edit(out_dir, timeline=None, music=None, bpm=None, fps=None, jobs=None, sfx=
             fx = synth_music(plan, sfx_only=True)[:n]
             level = float(np.sqrt(np.mean(audio ** 2))) or 0.1
             audio[:len(fx)] += fx * (level / 0.19) * 0.6
-        audio, reduction = master(audio, plan, loud=audio)
+        raw, level = audio, 0.19
+        for attempt in range(4):
+            audio, reduction = master(raw, plan, loud=raw, level=level)
+            write_wav(work / "level.wav", audio)
+            integrated, _ = loudness(work / "level.wav")
+            if abs(integrated - LOUDNESS) <= 0.3:
+                break
+            level *= 10 ** ((LOUDNESS - integrated) / 20)
         wav = out_dir / "audio.wav"
     write_wav(wav, audio)
     peak = float(np.abs(audio).max())
@@ -1412,6 +1614,11 @@ def edit(out_dir, timeline=None, music=None, bpm=None, fps=None, jobs=None, sfx=
                     "-movflags", "+faststart", str(mp4)], check=True)
     shutil.rmtree(work)
     print(f"wrote {mp4}: {plan['duration']:.1f} s, in {time.time() - started:.0f} s")
+    failures = qc(out_dir, mp4, plan)
+    if failures:
+        print(f"trailer_edit: the video failed its checks ({', '.join(failures)}): see {out_dir}/edit-qc.txt",
+              file=sys.stderr)
+    plan["failures"] = failures
     return plan
 
 
@@ -1425,9 +1632,17 @@ def main():
     ap.add_argument("--jobs", type=int, default=DEFAULT_JOBS, help="worker processes (default %(default)s)")
     ap.add_argument("--url", default=DEFAULT_URL, help="the address on the end card ('' for none)")
     ap.add_argument("--contact-only", action="store_true", help="only write edit-contact.png")
+    ap.add_argument("--qc-only", action="store_true", help="only check the video already written (edit-qc.txt)")
     a = ap.parse_args()
-    edit(a.out_dir, music=a.music, bpm=a.bpm, fps=a.fps, jobs=a.jobs, sfx=a.sfx, url=a.url,
-         contact_only=a.contact_only)
+    if a.qc_only:
+        out = pathlib.Path(a.out_dir)
+        timeline = json.loads((out / "timeline.json").read_text())
+        bpm = a.bpm or (round(detect_beats(read_audio(a.music, out))[0] * 2) / 2 if a.music else 120.0)
+        plan = build_plan(timeline, bpm, a.fps, a.url, find_return(out, timeline))
+        sys.exit(1 if qc(out, out / "phasecraft-trailer.mp4", plan) else 0)
+    plan = edit(a.out_dir, music=a.music, bpm=a.bpm, fps=a.fps, jobs=a.jobs, sfx=a.sfx, url=a.url,
+                contact_only=a.contact_only)
+    sys.exit(1 if plan.get("failures") else 0)
 
 
 if __name__ == "__main__":

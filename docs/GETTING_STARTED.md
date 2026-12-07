@@ -621,7 +621,13 @@ pictures and then edits them:
   `--software`, it is Mesa's software renderer (12 threads unless
   `LP_NUM_THREADS` says otherwise), which takes many times longer. The run is
   niced. That driver sometimes loses the card in the middle of a run; the tool
-  then renders the shots with frames missing again.
+  then renders the shots with frames missing again. Before a run the tool
+  starts each card in a small process of its own (NVIDIA, then AMD, then
+  Intel) and passes over one that crashes: NVIDIA's driver 615.65 (2026-11-28)
+  crashes as Mesa's D3D12 driver opens the card under WSL's Direct3D 1.611, so
+  until a driver or WSL update mends that the trailer renders on the
+  processor's own AMD graphics, at about the same speed (0.05 s to draw a
+  frame, 0.47 s a frame all told: drawing is not what takes the time).
 - **What it writes** (`build/trailer/`): `frames/NNNNN.png`,
   `frames_hidden/NNNNN.png`, `timeline.json` (frames a second, size, and for
   each shot its name, caption, first frame, length, the frame its action
@@ -642,9 +648,28 @@ It reads `frames/`, `timeline.json` (each shot's frames, caption and the frame
 where its action happens) and, for shots marked `hidden`, `frames_hidden/`
 (the same frames with the machinery shown), and cuts them on the beat: a hook,
 the title, a montage, a hit and silence, the reveal (a scanner line wipes to
-the hidden frames), the end card. It grades the picture, letterboxes it, and
-writes `edit-contact.png` (the titles and transitions on one page) and
+the hidden frames), the end card, and a button: the opening shot's build
+coming back once more after the card (found in the frames: the last burst of
+change in that shot). It grades the picture, letterboxes it, and writes
+`edit-contact.png` (the titles and transitions on one page) and
 `edit-sync.txt` (each cut and action against the sound).
+
+Then it checks the video it wrote and says what it found in `edit-qc.txt`
+(and exits with an error if any check fails):
+
+- **Flashes**: no second in which a quarter of the picture flashes more than
+  three times (the general flash rule of WCAG 2.3.1 and broadcasters, for
+  viewers with photosensitive epilepsy), measured on a 4x4 grid of the
+  picture's luminance. A hard cut between a sunlit shot and a dark one counts
+  as a flash too, so the flurry before the silence is four glimpses a beat
+  each on plain cuts (eight, each with a white flash, failed); only its first
+  flashes white.
+- **Black**: no stretch of black the edit did not ask for.
+- **Loudness**: -14 LUFS integrated, the level YouTube and most social media
+  play at, with true peaks at most -1 dBTP after the AAC encode (EBU R128, by
+  ffmpeg's meter); the tool sets the level to it before mixing down.
+- Not checked: text over a shot's subject, red flashes; watch and listen to
+  the video before publishing it.
 
 - The music is original: `synth_music` in the tool makes it from nothing but
   numpy and scipy (no samples, nobody else's track), 120 BPM in D minor, with
