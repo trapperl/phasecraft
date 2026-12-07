@@ -885,24 +885,32 @@ def layout(text, f, tracking):
     return xs, max(0.0, x - tracking)
 
 
+SS = 4          # text is drawn this many times larger and shrunk: letters fall on quarter pixels, not whole ones
+
+
 def text_patch(text, weight, size, tracking=0.0):
-    """The text as an alpha patch (and a blurred one for its shadow), cached."""
-    key = (text, weight, int(round(size)), round(tracking * 2) / 2)
+    """The text as an alpha patch (and a blurred one for its shadow), cached. Drawn SS times larger and shrunk, so
+    that letter spacing that changes from frame to frame moves the letters smoothly instead of a pixel at a time
+    (at whole pixels a centred line jumped by several pixels each frame as its tracking closed up)."""
+    key = (text, weight, round(size * SS) / SS, round(tracking * 64) / 64)
     patches = G.setdefault("patch_cache", {})
     if key not in patches:
         if len(patches) > 300:
             patches.clear()
-        f = font(weight, size)
-        xs, width = layout(text, f, key[3])
+        f = font(weight, key[2] * SS)
+        xs, width = layout(text, f, key[3] * SS)
         asc, desc = f.getmetrics()
         padding = int(size * 0.45) + 2
-        im = Image.new("L", (int(math.ceil(width)) + 2 * padding, asc + desc + 2 * padding), 0)
+        w = int(math.ceil(width / SS)) + 2 * padding + 1
+        h = int(math.ceil((asc + desc) / SS)) + 2 * padding + 1
+        im = Image.new("L", (w * SS, h * SS), 0)
         d = ImageDraw.Draw(im)
         for c, x in zip(text, xs):
-            d.text((padding + x, padding), c, font=f, fill=255)
+            d.text((padding * SS + x, padding * SS), c, font=f, fill=255)
+        im = im.reduce(SS)
         shadow = im.filter(ImageFilter.GaussianBlur(size * 0.16))
-        patches[key] = (np.asarray(im, np.float32) / 255, np.asarray(shadow, np.float32) / 255, padding, width,
-                        asc + desc)
+        patches[key] = (np.asarray(im, np.float32) / 255, np.asarray(shadow, np.float32) / 255, padding, width / SS,
+                        (asc + desc) / SS)
     return patches[key]
 
 
@@ -911,8 +919,13 @@ def comp(img, alpha, x, y, color, opacity=1.0):
     if opacity <= 0:
         return
     h_img, w_img = img.shape[:2]
+    xi, yi = math.floor(x), math.floor(y)
+    fx, fy = x - xi, y - yi
+    if fx > 0.02 or fy > 0.02:                     # a fraction of a pixel: the patch shifted by it, bilinearly
+        a = np.pad(alpha, ((1, 0), (1, 0)))
+        alpha = ((1 - fy) * ((1 - fx) * a[1:, 1:] + fx * a[1:, :-1]) + fy * ((1 - fx) * a[:-1, 1:] + fx * a[:-1, :-1]))
     h, w = alpha.shape
-    x, y = int(round(x)), int(round(y))
+    x, y = xi, yi
     x0, y0, x1, y1 = max(0, x), max(0, y), min(w_img, x + w), min(h_img, y + h)
     if x1 <= x0 or y1 <= y0:
         return

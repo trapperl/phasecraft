@@ -16,6 +16,14 @@ blocks, with future vanilla-compatible cross-layer redstone and pistons.
   (2026-11-23: "merge what you want, you're running this show"); say so
   in chat when one is merged.
 - Never use commands that wipe player saves or unrelated files.
+- The person's personal email must never reach the public history. It did once
+  (2026-12-06), through the merge commits GitHub writes with the account's
+  primary address, and the repository was moved again to clean it (the old one
+  is the private phasecraft-old). Commits use the GitHub noreply address; the
+  account keeps its email private and blocks pushes that expose it; a local
+  .git/hooks/pre-push refuses any commit whose author or committer is not a
+  noreply address. After every merge, check the merge commit's addresses
+  (`gh api repos/trapperl/phasecraft/commits/main -q '.commit.author.email'`).
 
 ## Stack
 - Minecraft Java **26.3** / Fabric / Java **25** / Gradle **9.8.2**.
