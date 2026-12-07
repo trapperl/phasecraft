@@ -395,8 +395,38 @@ def graphics_card():
         return None
     env = {"GALLIUM_DRIVER": "d3d12", "LD_LIBRARY_PATH": "/usr/lib/wsl/lib:" + os.environ.get("LD_LIBRARY_PATH", "")}
     # With two cards the driver takes the first, often the processor's own: name the one wanted (a part of its name).
-    env["MESA_D3D12_DEFAULT_ADAPTER_NAME"] = os.environ.get("PHASECRAFT_TRAILER_GPU", "NVIDIA")
-    return env
+    # A card whose driver crashes on the way in (NVIDIA's 615.65 under WSL's Direct3D 1.611, 2026-11-28) is passed
+    # over for the next: each is tried first in a small process of its own.
+    wanted = os.environ.get("PHASECRAFT_TRAILER_GPU")
+    for name in [wanted] if wanted else ["NVIDIA", "AMD", "Intel"]:
+        card = dict(env, MESA_D3D12_DEFAULT_ADAPTER_NAME=name)
+        found = card_works(card)
+        if found:
+            print(f"graphics card: {found}", flush=True)
+            return card
+        print(f"graphics card {name}: does not start under Mesa's D3D12 driver, passed over", flush=True)
+    return None
+
+
+CARD_PROBE = """
+import ctypes, sys
+egl = ctypes.CDLL("libEGL.so.1")
+egl.eglGetDisplay.restype = ctypes.c_void_p
+egl.eglGetDisplay.argtypes = [ctypes.c_void_p]
+egl.eglInitialize.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+display = egl.eglGetDisplay(None)
+sys.exit(0 if display and egl.eglInitialize(display, None, None) else 1)
+"""
+
+
+def card_works(card):
+    """Whether a card starts under Mesa's D3D12 driver (in a process of its own: a bad driver crashes it); its name."""
+    env = dict(os.environ, EGL_PLATFORM="surfaceless", MESA_DEBUG="silent", **card)
+    try:
+        result = subprocess.run([sys.executable, "-I", "-c", CARD_PROBE], env=env, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None
+    return card["MESA_D3D12_DEFAULT_ADAPTER_NAME"] if result.returncode == 0 else None
 
 
 def run_game(lines, software):
