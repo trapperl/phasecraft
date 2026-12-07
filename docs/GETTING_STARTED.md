@@ -660,8 +660,10 @@ Then it checks the video it wrote and says what it found in `edit-qc.txt`
 - **Flashes**: no second in which a quarter of the picture flashes more than
   three times (the general flash rule of WCAG 2.3.1 and broadcasters, for
   viewers with photosensitive epilepsy), measured on a 4x4 grid of the
-  picture's luminance. The flurry before the silence is cut on plain cuts for
-  this reason; only its first glimpse flashes white.
+  picture's luminance. A hard cut between a sunlit shot and a dark one counts
+  as a flash too, so the flurry before the silence is four glimpses a beat
+  each on plain cuts (eight, each with a white flash, failed); only its first
+  flashes white.
 - **Black**: no stretch of black the edit did not ask for.
 - **Loudness**: -14 LUFS integrated, the level YouTube and most social media
   play at, with true peaks at most -1 dBTP after the AAC encode (EBU R128, by

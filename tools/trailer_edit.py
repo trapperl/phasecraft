@@ -17,7 +17,7 @@ shot ("hook", "reveal") overrides where it goes: otherwise the first shot with h
 is the first one revealed, and the others make the montage in order.
 
 The structure, in beats: a hook (slow motion into the first action), the title, a montage that gets faster, a flurry
-of flashes, a hit and silence, the reveal (a scanner line wipes from the frames to the hidden ones, the letterbox
+of glimpses, a hit and silence, the reveal (a scanner line wipes from the frames to the hidden ones, the letterbox
 opens), the end card, and a button: the hook's build coming back, once more, after the card.
 
 Before it calls the video done it checks it (`qc`): no more than three flashes a second over a quarter of the
@@ -234,18 +234,20 @@ def build_plan(tl, bpm=120.0, fps=None, url=DEFAULT_URL, button=None):
     if "montage1" not in sections:
         sections["montage1"] = (m0, m0)
     sections["montage2"] = (m0, t)
-    # the flurry: eight glimpses of what was just seen, a half beat each, on plain cuts: a white flash on each
-    # would be four flashes a second, over the limit for photosensitive viewers (three); only the first flashes
+    # the flurry: four glimpses of what was just seen, a beat each, on plain cuts. Faster, or with a white flash
+    # on each, it went over the limit for photosensitive viewers (three flashes a second): a hard cut from a sunlit
+    # shot to the dark mountain hall is a flash too. Only the first glimpse flashes white.
     pool = (montage + [hook]) if montage else [hook]
-    picks = [pool[int(k * len(pool) / 8) % len(pool)] for k in range(8)]
+    picks = [pool[int(k * len(pool) / 4) % len(pool)] for k in range(4)]
     for k, si in enumerate(picks):
         s = shots[si]
         a = min(s.get("action", 0), s["frames"] - 1)
         p0 = a + (0.25 + 0.5 * (k % 3) / 3) * (s["frames"] - 1 - a)
-        clip("shot", t, t + b / 2, trans="flash" if k == 0 else "cut", flash=0.35, shot=si, zoom=1.06 + 0.025 * k,
-             keys=[(t, p0), (t + b / 2, p0 + 1.5 * b / 2 * fps_src)])
+        clip("shot", t, t + b, trans="flash" if k == 0 else "cut", flash=0.35, shot=si, zoom=1.06 + 0.05 * k,
+             keys=[(t, p0), (t + b, p0 + 1.5 * b * fps_src)])
         ev["ticks"].append(t)
-        t += b / 2
+        ev["ticks"].append(t + b / 2)
+        t += b
     sections["recap"] = (t - 4 * b, t)
     # the hit, and silence
     clip("black", t, t + 4 * b, trans="flash", flash=1.0)
@@ -1422,24 +1424,39 @@ def flash_check(mp4, plan, grid=4):
     lum = linear @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     cells = lum.reshape(len(lum), grid, h // grid, grid, w // grid).mean(axis=(2, 4)).reshape(len(lum), -1)
     fps = plan["fps"]
-    marks = np.zeros(cells.shape, bool)                   # a transition ends at this frame, in this cell
+    marks = np.zeros(cells.shape, bool)                   # a transition is confirmed at this frame, in this cell
     for c in range(cells.shape[1]):
-        lo = hi = cells[0, c]
-        for i in range(1, len(cells)):
-            v = cells[i, c]
-            lo, hi = min(lo, v), max(hi, v)
-            if v - lo >= 0.1 and lo < 0.8:                 # up
-                marks[i, c] = True
-                lo = hi = v
-            elif hi - v >= 0.1 and v < 0.8:               # down
-                marks[i, c] = True
-                lo = hi = v
+        # a zigzag through the cell's luminance: a swing of 0.1 or more, either way, is one transition however
+        # many frames it takes; a rise in two steps is one change, not two
+        series = cells[:, c]
+        pivot = extreme = series[0]
+        way = 0
+        for i in range(1, len(series)):
+            v = series[i]
+            if way == 0:
+                if abs(v - pivot) >= 0.1 and min(v, pivot) < 0.8:
+                    way, extreme = (1 if v > pivot else -1), v
+                    marks[i, c] = True
+            elif way == 1:
+                if v > extreme:
+                    extreme = v
+                elif extreme - v >= 0.1:
+                    way, extreme = -1, v
+                    marks[i, c] = v < 0.8
+            else:
+                if v < extreme:
+                    extreme = v
+                elif v - extreme >= 0.1:
+                    marks[i, c] = extreme < 0.8                   # the darker side: the low it rose from
+                    way, extreme = 1, v
     window = int(round(fps))
     counts = np.cumsum(np.vstack([np.zeros((1, marks.shape[1])), marks]), axis=0)
     per_second = (counts[window:] - counts[:-window]) / 2              # flashes in each second, each cell
     over = (per_second > 3).sum(axis=1)                                 # cells over three flashes
-    worst = int(np.argmax(over)) if len(over) else 0
-    return worst / fps, int(over[worst]) if len(over) else 0, float(per_second[worst].max()) if len(over) else 0.0
+    if not len(over):
+        return 0.0, 0, 0.0
+    worst = int(np.argmax(over)) if over.max() > 0 else int(np.argmax(per_second.max(axis=1)))
+    return worst / fps, int(over[worst]), float(per_second[worst].max())
 
 
 def black_check(mp4, plan, threshold=0.02, shortest=0.25):
@@ -1615,7 +1632,14 @@ def main():
     ap.add_argument("--jobs", type=int, default=DEFAULT_JOBS, help="worker processes (default %(default)s)")
     ap.add_argument("--url", default=DEFAULT_URL, help="the address on the end card ('' for none)")
     ap.add_argument("--contact-only", action="store_true", help="only write edit-contact.png")
+    ap.add_argument("--qc-only", action="store_true", help="only check the video already written (edit-qc.txt)")
     a = ap.parse_args()
+    if a.qc_only:
+        out = pathlib.Path(a.out_dir)
+        timeline = json.loads((out / "timeline.json").read_text())
+        bpm = a.bpm or (round(detect_beats(read_audio(a.music, out))[0] * 2) / 2 if a.music else 120.0)
+        plan = build_plan(timeline, bpm, a.fps, a.url, find_return(out, timeline))
+        sys.exit(1 if qc(out, out / "phasecraft-trailer.mp4", plan) else 0)
     plan = edit(a.out_dir, music=a.music, bpm=a.bpm, fps=a.fps, jobs=a.jobs, sfx=a.sfx, url=a.url,
                 contact_only=a.contact_only)
     sys.exit(1 if plan.get("failures") else 0)
