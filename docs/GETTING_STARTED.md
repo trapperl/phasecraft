@@ -637,6 +637,20 @@ pictures and then edits them:
   music, cuts); without that file the tool writes a plain cut with captions,
   no sound, to `build/trailer/phasecraft-trailer.mp4`.
 
+What a shot must do (the person's review of the second cut, 2026-12-06):
+
+- **Show the thing happening.** The ocean hole was filmed after the lever, so
+  it showed a hole, not the making of one: its lever is now pulled in the shot,
+  with the camera low over the water as the glass rises and the shaft drains.
+- **Show what vanilla cannot do.** The waterfall (gates closing out of sight,
+  nothing that looks like parting) could pass for ordinary redstone: it is not
+  in the trailer.
+- **Have an action.** A fly-away from the castle tower with no action ended up
+  in the montage captioned "PhaseCraft": gone.
+- **Let the hidden take show the build too.** From the front, the pixel wall's
+  hidden take covered the face with blocks; it is filmed from the side, its
+  ghosts fainter (`opacity`).
+
 `--shots iris,tower` renders only those shots again (their frames keep their
 numbers), `--step 6` only every sixth frame (a quick look at framing and
 timing), `--no-edit` stops after the render, `--edit` only edits again. Change

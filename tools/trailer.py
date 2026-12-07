@@ -241,7 +241,6 @@ def lever(layout, pos_of, on, facing="north"):
 
 def shots():
     iris_on, iris_off = lever(ex.IRIS_LAYOUT, ex.iris_pos, True), lever(ex.IRIS_LAYOUT, ex.iris_pos, False)
-    falls_on, falls_off = lever(ex.FALLS_LAYOUT, ex.falls_pos, True), lever(ex.FALLS_LAYOUT, ex.falls_pos, False)
     mountain_on, mountain_off = lever(ex.MOUNTAIN_LAYOUT, ex.mountain_pos, True), lever(ex.MOUNTAIN_LAYOUT, ex.mountain_pos, False)
     tower_on, tower_off = lever(ex.TOWER_LAYOUT, ex.tower_pos, True), lever(ex.TOWER_LAYOUT, ex.tower_pos, False)
     cottage_on, cottage_off = lever(ex.COTTAGE_LAYOUT, ex.cottage_pos, True), lever(ex.COTTAGE_LAYOUT, ex.cottage_pos, False)
@@ -260,9 +259,6 @@ def shots():
         Shot("iris", "A round door that opens from the middle", "iris", 5.0,
              Path([(221.0, -52.0, -15.0), (225.5, -51.5, -11.5), (228.5, -51.2, -7.5)], [iris_door], (62, 52)),
              before=[iris_on], wait=25, action=20, after=[iris_off], settle=80),
-        Shot("falls", "A waterfall that parts", "falls", 5.0,
-             orbit((262.5, -55.0, 0.0), 21.0, 4.0, -14, 8, look=(262.5, -54.0, 0.0), fov=(62, 56), radius_to=17.0, height_to=2.0),
-             before=[falls_on], wait=35, action=30, after=[falls_off], settle=120, time=9000),
         Shot("mountain", "A door into the mountain", "mountain", 6.0,
              Path([(309.0, -52.0, -30.0), (317.0, -56.0, -12.0), (321.5, -57.5, 2.0), (321.5, -57.5, 7.0)],
                   [(321.5, -52.0, 13.0), (321.5, -56.0, 13.0), (321.5, -56.5, 20.0)], (70, 58)),
@@ -270,12 +266,17 @@ def shots():
         Shot("tower", "A castle tower, taken down block by block", "tower", 4.5,
              orbit((545.5, -56.0, 8.5), 14.0, 2.0, -35, 30, look=(545.5, -55.5, 8.5), fov=(64,), height_to=4.0, easing=0.3),
              {10: [tower_on]}, action=14, after=[tower_off], settle=600),
-        Shot("ocean", "A dry hole in the sea", "ocean", 6.0,
-             Path([(593.5, -45.0, -7.0), (593.5, -42.0, -1.0), (593.5, -40.0, 3.5)], [(593.5, -57.0, 7.5)], (66, 60)),
-             before=[ocean_on], wait=30, action=30, after=[ocean_off], settle=200),
+        Shot("ocean", "A hole made in the sea", "ocean", 8.0,
+             # low over the water, so the glass rises out of it, then up to look down the shaft as it drains
+             Path([(586.0, -48.5, 0.5), (588.5, -48.0, 3.0), (591.5, -45.0, 5.5)],
+                  [(593.5, -51.5, 7.5), (593.5, -52.5, 7.5), (593.5, -56.0, 7.5)], (62, 60)),
+             {15: [ocean_on]}, action=45, after=[ocean_off], settle=200),
         Shot("pixels", "A picture drawn in the wall", "pixels", 4.5,
-             Path([(650.5, -51.5, -3.0), (654.0, -51.3, 0.5), (657.0, -51.2, 3.0)], [(657.0, -51.0, 12.0)], (60, 54)),
-             before=[pixels_on], wait=22, action=20, after=[pixels_off], settle=80, hidden=True, again=[pixels_off], again_wait=80),
+             # from the side, so that the hidden take shows the machinery standing out in front of the face
+             # without covering it (from the front its blocks hid the picture)
+             orbit((657.0, -51.0, 12.0), 15.0, 1.0, 70, 50, look=(657.0, -51.5, 11.0), fov=(60, 56), height_to=3.0),
+             before=[pixels_on], wait=22, action=20, after=[pixels_off], settle=80, hidden=True, again=[pixels_off], again_wait=80,
+             opacity=0.5),
         Shot("track", "A track laid ahead of the cart", "track", 5.5,
              Path([(5.5, 2.6, -6.0)], [(0, 0, 0)], (60,)),
              {0: [f"summon minecraft:minecart {tx + 0.5} {ty} {tz + 0.5} "
@@ -291,11 +292,6 @@ def shots():
         Shot("reveal", "All of it runs in a hidden layer", "iris", 7.0,
              orbit((228.5, -50.5, 2.0), 17.0, 7.0, -25, 115, look=(228.5, -51.5, 4.0), fov=(62, 68), radius_to=22.0, height_to=11.0),
              before=[iris_on], wait=0, action=50, after=[iris_off], settle=80, hidden=True, again=[iris_off], opacity=0.9),
-        # The end card's picture: up and away over the valley.
-        Shot("end", "PhaseCraft", "tower", 7.0,
-             Path([(545.5, -52.0, -8.0), (545.5, -44.0, -22.0), (545.5, -28.0, -44.0)],
-                  [(545.5, -52.0, 8.5), (545.5, -50.0, 12.0), (548.0, -46.0, 30.0)], (58, 70), easing=0.5),
-             time=11900),
     ]
 
 
