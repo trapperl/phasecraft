@@ -120,6 +120,14 @@ blocks, with future vanilla-compatible cross-layer redstone and pistons.
   machines" in docs/ARCHITECTURE.md.
 - New behaviour needs a GameTest, and a new test should be shown to fail when
   the behaviour is broken (break the code on purpose, run, restore).
+- Releases (the first, 0.1.0, 2026-12-07; the person: "Do them"): set
+  `mod_version`, write docs/releases/vX.Y.Z.md, merge, then push the tag
+  vX.Y.Z on main; .github/workflows/release.yml runs the whole build and
+  publishes the jar. README.md is for players (install, keys, blocks,
+  recipes, removing the mod); developer detail goes in docs/. Removing the
+  mod was tried with a plain 26.3 server (2026-12-07): the world opens,
+  blocks shifters hold are missing until the mod is back, PhaseCraft items
+  are deleted. Keep README's "Removing PhaseCraft" true when that changes.
 - `./gradlew installToMinecraft` installs a passing build into the local
   Minecraft mods folder set in git-ignored `local.properties`. Run it from
   main after every merge (the person, 2026-11-23: "Just install it every
