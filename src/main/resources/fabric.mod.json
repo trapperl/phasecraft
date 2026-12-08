@@ -3,11 +3,17 @@
   "id": "phasecraft",
   "version": "${version}",
   "name": "PhaseCraft",
-  "description": "Experimental overlapping block layers for redstone machinery.",
+  "description": "A hidden block layer at the same coordinates as the world. Hide redstone, pistons and whole machines in it, and let them act on the visible world.",
   "authors": [
-    "PhaseCraft contributors"
+    "trapperl"
   ],
+  "contact": {
+    "homepage": "https://github.com/trapperl/phasecraft",
+    "sources": "https://github.com/trapperl/phasecraft",
+    "issues": "https://github.com/trapperl/phasecraft/issues"
+  },
   "license": "MIT",
+  "icon": "assets/phasecraft/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [

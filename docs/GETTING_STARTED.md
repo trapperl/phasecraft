@@ -27,10 +27,12 @@
 - Git (Gradle 9.8.2 is fetched by the committed wrapper, `./gradlew`)
 - Visual Studio Code with Java and Gradle extensions, or IntelliJ IDEA
 
-The project targets 26.3; the older 1.21.1 PhaseCraft build **will not load**
-under Minecraft 26.3. Download a fresh artifact from the latest successful
-GitHub Actions run and put the mod JAR (not the artifact ZIP) into the
-instance's `mods` folder together with the Fabric API for 26.3.
+To play, download the jar from the
+[latest release](https://github.com/trapperl/phasecraft/releases/latest) and
+put it in the instance's `mods` folder together with the Fabric API for 26.3
+(see the README). A build of any change is also kept by its GitHub Actions
+run (the `phasecraft-26.3-dev-jar` artifact: put the JAR inside it, not the
+ZIP, in `mods`).
 
 The Gradle wrapper is committed and pins Gradle 9.8.2; use `./gradlew`
 (or `gradlew.bat` on Windows) rather than a system Gradle. Only `JAVA_HOME`
@@ -142,7 +144,7 @@ refused. Hidden beds and respawn anchors are for show: you can place them,
 but not sleep in them, set your respawn point with them or charge them.
 No mob is ever born in the hidden layer: a hidden spawner stays idle, and
 spawn eggs, breeding and buckets of fish make nothing there, even from
-inside it (K). `/summon` still works there.
+inside it (;). `/summon` still works there.
 
 Where you may not edit, you see it before you click: the outline turns
 **red** and the line under the label says why ("Redstone Lamp · Protected by

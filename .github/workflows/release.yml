@@ -1,0 +1,47 @@
+name: Release PhaseCraft
+
+# Pushing a tag vX.Y.Z (X.Y.Z = mod_version in gradle.properties) on a commit of main runs the whole build, as
+# CI does, and publishes a GitHub release of that tag with the jar it built and the notes in
+# docs/releases/vX.Y.Z.md. Nothing is published if any test fails.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the tag
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME is not v$version (mod_version)"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          [ -f "docs/releases/$GITHUB_REF_NAME.md" ] || { echo "::error::no docs/releases/$GITHUB_REF_NAME.md"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Install a virtual display and software graphics (client GameTests), and Pillow (tools/mcb pictures)
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update reported errors (a third-party source?); installing from the lists fetched"
+          sudo apt-get install -y --no-install-recommends xvfb libegl1 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 python3-pil
+      - name: Build and run all tests (JUnit, GameTests, restart test, client GameTests)
+        run: ./gradlew --no-daemon clean build
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jar="build/libs/phasecraft-$VERSION.jar"
+          (cd build/libs && sha256sum "phasecraft-$VERSION.jar" > "phasecraft-$VERSION.jar.sha256")
+          gh release create "$GITHUB_REF_NAME" "$jar" "$jar.sha256" \
+            --verify-tag --title "PhaseCraft $VERSION for Minecraft 26.3" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
